@@ -1,8 +1,11 @@
 joy_to_servo_node:
   ros__parameters:
-    GAIN_X: -0.8
-    GAIN_Y: -0.8
-    GAIN_Z: 0.4
+    GAIN_X: 0.1
+    GAIN_Y: 0.1
+    GAIN_Z: 0.1
     GAIN_Z_ANGULAR: 10.0
+    DEL_X: -1.0
+    DEL_Y: -1.0
+    DEL_Z: 0.8
     TWIST_SL: 0.15
     HAND_ID: 1

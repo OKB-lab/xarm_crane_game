@@ -6,6 +6,7 @@
 #include <hand_control_interfaces/msg/move_hand.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
 #include <tf2/LinearMath/Quaternion.h>
+#include <tf2_msgs/msg/tf_message.hpp>
 
 #define al_1    0
 #define al_2    -M_PI / 2
@@ -35,7 +36,7 @@ class JoystickCraneNode : public rclcpp::Node{
             // );
             
             hand_pub_ = this->create_publisher<hand_control_interfaces::msg::MoveHand>(
-                "/hand_control", 10
+                "hand_control", 10
             );
         
             joy_sub_ = this->create_subscription<sensor_msgs::msg::Joy>(
@@ -43,7 +44,11 @@ class JoystickCraneNode : public rclcpp::Node{
             );
 
             jointState_sub_ = this->create_subscription<sensor_msgs::msg::JointState>(
-                "/joint_states", 10, std::bind(&JoystickCraneNode::subscribe_jointState, this, std::placeholders::_1)
+                "joint_states", 10, std::bind(&JoystickCraneNode::subscribe_jointState, this, std::placeholders::_1)
+            );
+
+            sub_tf_ = this->create_subscription<tf2_msgs::msg::TFMessage>(
+                "tf", 10, std::bind(&JoystickCraneNode::sub_tf_callback, this, std::placeholders::_1)
             );
 
             timer_ = this->create_wall_timer(
@@ -58,6 +63,11 @@ class JoystickCraneNode : public rclcpp::Node{
             this->declare_parameter<double>("GAIN_Y", -1.0);
             this->declare_parameter<double>("GAIN_Z", 1.0);
             this->declare_parameter<double>("GAIN_Z_ANGULAR", -5.0);
+
+            this->declare_parameter<double>("DEL_X", 0.5);
+            this->declare_parameter<double>("DEL_Y", 0.5);
+            this->declare_parameter<double>("DEL_Z", 0.5);
+
             this->declare_parameter<double>("TWIST_SL", 0.15);
             this->declare_parameter<int>("Hand_ID", 1);
 
@@ -75,6 +85,7 @@ class JoystickCraneNode : public rclcpp::Node{
 
         rclcpp::Subscription<sensor_msgs::msg::Joy>::SharedPtr joy_sub_;
         rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr jointState_sub_;
+        rclcpp::Subscription<tf2_msgs::msg::TFMessage>::SharedPtr sub_tf_;
 
         rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr servo_start_client_;
 
@@ -84,6 +95,7 @@ class JoystickCraneNode : public rclcpp::Node{
         geometry_msgs::msg::TwistStamped twist_cmd_;
         hand_control_interfaces::msg::MoveHand hand_cmd_;
         double GAIN_X, GAIN_Y, GAIN_Z, GAIN_Z_ANGULAR, TWIST_SL;
+        double DEL_X, DEL_Y, DEL_Z;
         int HAND_ID;
 
         double al[6] = {al_1, al_2, al_3, al_4, al_5, al_6};
@@ -92,6 +104,9 @@ class JoystickCraneNode : public rclcpp::Node{
         tf2::Quaternion quaternion_ee;
         tf2::Quaternion quaternion_ref;
         tf2::Quaternion quaternion_sub;
+
+        double r_ref[3] = {300, 0, 300};
+        double r_current[3] = {0, 0, 0};
 
         void subscribe_joy(const sensor_msgs::msg::Joy::SharedPtr msg) {
             quaternion_ref.setW(0.0);
@@ -102,9 +117,16 @@ class JoystickCraneNode : public rclcpp::Node{
             // Move Twist
             twist_cmd_.header.frame_id = "link_base";
 
-            twist_cmd_.twist.linear.x = msg->axes[1] * GAIN_X;
-            twist_cmd_.twist.linear.y = msg->axes[0] * GAIN_Y;
-            twist_cmd_.twist.linear.z = msg->axes[4] * GAIN_Z;
+            // twist_cmd_.twist.linear.x = msg->axes[1] * GAIN_X;
+            // twist_cmd_.twist.linear.y = msg->axes[0] * GAIN_Y;
+            // twist_cmd_.twist.linear.z = msg->axes[4] * GAIN_Z;
+            r_ref[0] = r_ref[0] + msg->axes[1] * DEL_X;
+            r_ref[1] = r_ref[1] + msg->axes[0] * DEL_Y;
+            r_ref[2] = r_ref[2] + msg->axes[4] * DEL_Z;
+
+            twist_cmd_.twist.linear.x =  GAIN_X*( r_ref[0] - r_current[0] );
+            twist_cmd_.twist.linear.y =  GAIN_Y*( r_ref[1] - r_current[1] );
+            twist_cmd_.twist.linear.z =  GAIN_Z*( r_ref[2] - r_current[2] );
             twist_cmd_.twist.angular.z = (msg->axes[2] - msg->axes[5]) * GAIN_Z_ANGULAR;
 
             // Control orientation
@@ -171,6 +193,12 @@ class JoystickCraneNode : public rclcpp::Node{
             //     quaternion_ee.getX(), quaternion_ee.getY(), quaternion_ee.getZ(), quaternion_ee.getW());
         }
 
+        void sub_tf_callback(const tf2_msgs::msg::TFMessage::SharedPtr msg){
+            r_current[0] = msg->transforms[0].transform.translation.x;
+            r_current[1] = msg->transforms[1].transform.translation.y;
+            r_current[2] = msg->transforms[2].transform.translation.z;
+        }
+
         void timer_callback() {
             twist_cmd_.header.stamp = this->now();
             
@@ -184,6 +212,11 @@ class JoystickCraneNode : public rclcpp::Node{
             GAIN_Y = this->get_parameter("GAIN_Y").as_double();
             GAIN_Z = this->get_parameter("GAIN_Z").as_double();
             GAIN_Z_ANGULAR = this->get_parameter("GAIN_Z_ANGULAR").as_double();
+
+            DEL_X = this->get_parameter("DEL_X").as_double();
+            DEL_Y = this->get_parameter("DEL_Y").as_double();
+            DEL_Z = this->get_parameter("DEL_Z").as_double();
+
             TWIST_SL = this->get_parameter("TWIST_SL").as_double();
             HAND_ID = this->get_parameter("Hand_ID").as_int();
         }
