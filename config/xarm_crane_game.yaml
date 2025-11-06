@@ -5,4 +5,6 @@ joy_to_servo_node:
     GAIN_Z: 0.4
     GAIN_Z_ANGULAR: 10.0
     TWIST_SL: 0.15
+    VEL_THRESHOLD: 0.1
+    AVEL_THRESHOLD: 0.1
     HAND_ID: 1

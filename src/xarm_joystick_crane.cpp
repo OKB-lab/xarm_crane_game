@@ -60,6 +60,17 @@ class JoystickCraneNode : public rclcpp::Node{
             this->declare_parameter<double>("GAIN_Z_ANGULAR", -5.0);
             this->declare_parameter<double>("TWIST_SL", 0.15);
             this->declare_parameter<int>("Hand_ID", 1);
+            this->declare_parameter<double>("VEL_THRESHOLD", 0.1);
+            this->declare_parameter<double>("AVEL_THRESHOLD", 0.1);
+            
+            this->get_parameter("GAIN_X", GAIN_X);
+            this->get_parameter("GAIN_Y", GAIN_Y);
+            this->get_parameter("GAIN_Z", GAIN_Z);
+            this->get_parameter("GAIN_Z_ANGULAR", GAIN_Z_ANGULAR);
+            this->get_parameter("TWIST_SL", TWIST_SL);
+            this->get_parameter("Hand_ID", HAND_ID);
+            this->get_parameter("VEL_THRESHOLD", VEL_THRESHOLD);
+            this->get_parameter("AVEL_THRESHOLD", AVEL_THRESHOLD);
 
             // Request to start_servo
             servo_start_client_ = this->create_client<std_srvs::srv::Trigger>("/servo_server/start_servo");
@@ -83,7 +94,7 @@ class JoystickCraneNode : public rclcpp::Node{
 
         geometry_msgs::msg::TwistStamped twist_cmd_;
         hand_control_interfaces::msg::MoveHand hand_cmd_;
-        double GAIN_X, GAIN_Y, GAIN_Z, GAIN_Z_ANGULAR, TWIST_SL;
+        double GAIN_X, GAIN_Y, GAIN_Z, GAIN_Z_ANGULAR, TWIST_SL, VEL_THRESHOLD, AVEL_THRESHOLD;
         int HAND_ID;
 
         double al[6] = {al_1, al_2, al_3, al_4, al_5, al_6};
@@ -114,13 +125,13 @@ class JoystickCraneNode : public rclcpp::Node{
 
 
             // Soft limit
-            if(twist_cmd_.twist.linear.x < TWIST_SL && twist_cmd_.twist.linear.x > -TWIST_SL)
+            if(twist_cmd_.twist.linear.x < VEL_THRESHOLD && twist_cmd_.twist.linear.x > -VEL_THRESHOLD)
                 twist_cmd_.twist.linear.x = 0.0;
-            if(twist_cmd_.twist.linear.y < TWIST_SL && twist_cmd_.twist.linear.y > -TWIST_SL)
+            if(twist_cmd_.twist.linear.y < VEL_THRESHOLD && twist_cmd_.twist.linear.y > -VEL_THRESHOLD)
                 twist_cmd_.twist.linear.y = 0.0;
-            if(twist_cmd_.twist.linear.z < TWIST_SL && twist_cmd_.twist.linear.z > -TWIST_SL)
+            if(twist_cmd_.twist.linear.z < VEL_THRESHOLD && twist_cmd_.twist.linear.z > -VEL_THRESHOLD)
                 twist_cmd_.twist.linear.z = 0.0;
-            if(twist_cmd_.twist.angular.z < TWIST_SL && twist_cmd_.twist.angular.z > -TWIST_SL)
+            if(twist_cmd_.twist.angular.z < AVEL_THRESHOLD && twist_cmd_.twist.angular.z > -AVEL_THRESHOLD)
                 twist_cmd_.twist.angular.z = 0.0;
 
             // Move Hand
