@@ -15,7 +15,11 @@ find_package(control_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
 find_package(hand_control_interfaces REQUIRED)
 find_package(tf2 REQUIRED)
-find_package(tf2_msgs REQUIRED)
+find_package(xarm_msgs REQUIRED)
+
+# rosidl_generate_interfaces(${PROJECT_NAME}
+#   "msg/RobotMsg.msg"
+#  )
 
 add_executable(joy_to_servo_node src/xarm_joystick_crane.cpp)
 ament_target_dependencies(
@@ -28,7 +32,7 @@ ament_target_dependencies(
   std_srvs
   hand_control_interfaces
   tf2
-  tf2_msgs
+  xarm_msgs
 )
 
 install(TARGETS

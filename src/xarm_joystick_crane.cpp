@@ -6,7 +6,7 @@
 #include <hand_control_interfaces/msg/move_hand.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
 #include <tf2/LinearMath/Quaternion.h>
-#include <tf2_msgs/msg/tf_message.hpp>
+#include <xarm_msgs/msg/robot_msg.hpp>
 
 #define al_1    0
 #define al_2    -M_PI / 2
@@ -47,8 +47,8 @@ class JoystickCraneNode : public rclcpp::Node{
                 "joint_states", 10, std::bind(&JoystickCraneNode::subscribe_jointState, this, std::placeholders::_1)
             );
 
-            sub_tf_ = this->create_subscription<tf2_msgs::msg::TFMessage>(
-                "tf", 10, std::bind(&JoystickCraneNode::sub_tf_callback, this, std::placeholders::_1)
+            sub_robot_states_ = this->create_subscription<xarm_msgs::msg::RobotMsg>(
+                "xarm/robot_states", 10, std::bind(&JoystickCraneNode::sub_robotstates_callback, this, std::placeholders::_1)
             );
 
             timer_ = this->create_wall_timer(
@@ -85,7 +85,7 @@ class JoystickCraneNode : public rclcpp::Node{
 
         rclcpp::Subscription<sensor_msgs::msg::Joy>::SharedPtr joy_sub_;
         rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr jointState_sub_;
-        rclcpp::Subscription<tf2_msgs::msg::TFMessage>::SharedPtr sub_tf_;
+        rclcpp::Subscription<xarm_msgs::msg::RobotMsg>::SharedPtr sub_robot_states_;
 
         rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr servo_start_client_;
 
@@ -193,10 +193,10 @@ class JoystickCraneNode : public rclcpp::Node{
             //     quaternion_ee.getX(), quaternion_ee.getY(), quaternion_ee.getZ(), quaternion_ee.getW());
         }
 
-        void sub_tf_callback(const tf2_msgs::msg::TFMessage::SharedPtr msg){
-            r_current[0] = msg->transforms[0].transform.translation.x;
-            r_current[1] = msg->transforms[1].transform.translation.y;
-            r_current[2] = msg->transforms[2].transform.translation.z;
+        void sub_robotstates_callback(const xarm_msgs::msg::RobotMsg::SharedPtr msg){
+            r_current[0] = msg->pose[0];
+            r_current[1] = msg->pose[1];
+            r_current[2] = msg->pose[2];
         }
 
         void timer_callback() {
