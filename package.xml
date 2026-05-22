@@ -15,8 +15,9 @@
   <depend>sensor_msgs</depend>
   <depend>control_msgs</depend>
   <depend>std_srvs</depend>
-  <depend>hand_control_interfaces</depend>
+  <!-- <depend>hand_control_interfaces</depend> -->
   <depend>tf2</depend>
+  <depend>air_gripper</depend>
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>

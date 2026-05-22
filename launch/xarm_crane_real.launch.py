@@ -89,16 +89,24 @@ def generate_launch_description():
         ]
     )
 
-    hand_control_node = Node(
-        package = 'hand_control_node',
-        executable = 'hand_control_node',
-        name = 'hand_control_node',
+    # hand_control_node = Node(
+    #     package = 'hand_control_node',
+    #     executable = 'hand_control_node',
+    #     name = 'hand_control_node',
+    #     output = 'screen'
+    # )
+    
+    air_gipper_node = Node(
+        package = 'air_gripper',
+        executable = 'air_gripper',
+        name = 'air_gripper',
         output = 'screen'
     )
-    
+
     return LaunchDescription([
         robot_moveit_servo_launch,
         # robot_driver_launch,
         delayd_node,
-        hand_control_node
+        # hand_control_node
+        air_gipper_node
     ])

@@ -25,7 +25,7 @@ ament_target_dependencies(
   sensor_msgs
   control_msgs
   std_srvs
-  hand_control_interfaces
+  # hand_control_interfaces
   tf2
 )
 
