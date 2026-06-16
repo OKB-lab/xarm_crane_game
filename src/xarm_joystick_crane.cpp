@@ -4,6 +4,7 @@
 #include <control_msgs/msg/joint_jog.hpp>
 #include <std_srvs/srv/trigger.hpp>
 #include <std_srvs/srv/set_bool.hpp>
+#include <std_msgs/msg/float64.hpp>
 // #include <hand_control_interfaces/msg/move_hand.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
 #include <tf2/LinearMath/Quaternion.h>
@@ -35,6 +36,10 @@ class JoystickCraneNode : public rclcpp::Node{
             // hand_pub_ = this->create_publisher<hand_control_interfaces::msg::MoveHand>(
             //     "/hand_control", 10
             // );
+
+            table_pub_ = this->create_publisher<std_msgs::msg::Float64>(
+                "/cmd_position", 10
+            );
         
             joy_sub_ = this->create_subscription<sensor_msgs::msg::Joy>(
                 "joy", 10, std::bind(&JoystickCraneNode::subscribe_joy, this, std::placeholders::_1)
@@ -81,6 +86,7 @@ class JoystickCraneNode : public rclcpp::Node{
 
     private:
         rclcpp::Publisher<geometry_msgs::msg::TwistStamped>::SharedPtr twist_pub_;
+        rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr table_pub_;
         
         // rclcpp::Publisher<hand_control_interfaces::msg::MoveHand>::SharedPtr hand_pub_;
         rclcpp::Client<std_srvs::srv::SetBool>::SharedPtr hand_control_client_;
@@ -95,13 +101,17 @@ class JoystickCraneNode : public rclcpp::Node{
 
         geometry_msgs::msg::TwistStamped twist_cmd_;
         // hand_control_interfaces::msg::MoveHand hand_cmd_;
+        std_msgs::msg::Float64 table_cmd_;
 
         double GAIN_X, GAIN_Y, GAIN_Z, GAIN_THETA_ANGULAR, GAIN_Z_ANGULAR, VEL_THRESHOLD, AVEL_THRESHOLD;
+
         // int HAND_ID;
 
         double al[6] = {al_1, al_2, al_3, al_4, al_5, al_6};
         double off[6] = {off_1, off_2, off_3, off_4, off_5, off_6};
         double joint_pos[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+        bool prev_x_button_pressed_ = false;
+        bool prev_y_button_pressed_ = false;
 
         tf2::Quaternion quaternion_ee;
 
@@ -185,6 +195,20 @@ class JoystickCraneNode : public rclcpp::Node{
             else if (msg->buttons[1] == 1) { // Button B
                 call_hand_control_service(false); // Open
             }
+
+            // Turn table control (trigger only on button press edge)
+            const bool x_button_pressed = (msg->buttons.size() > 2 && msg->buttons[2] == 1);
+            const bool y_button_pressed = (msg->buttons.size() > 3 && msg->buttons[3] == 1);
+
+            if (x_button_pressed && !prev_x_button_pressed_) { // Button X
+                table_cmd_.data += M_PI / 2;
+            }
+            else if (y_button_pressed && !prev_y_button_pressed_) { // Button Y
+                table_cmd_.data -= M_PI / 2;
+            }
+
+            prev_x_button_pressed_ = x_button_pressed;
+            prev_y_button_pressed_ = y_button_pressed;
         }
 
         void subscribe_jointState(const sensor_msgs::msg::JointState::SharedPtr msg) {
@@ -243,6 +267,7 @@ class JoystickCraneNode : public rclcpp::Node{
 
             twist_pub_->publish(twist_cmd_);
             // hand_pub_->publish(hand_cmd_);
+            table_pub_->publish(table_cmd_);
         }
 
         void timer_param_callback() {

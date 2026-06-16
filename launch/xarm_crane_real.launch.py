@@ -8,7 +8,7 @@
 
 from launch import LaunchDescription
 from launch.actions import IncludeLaunchDescription
-from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.launch_description_sources import PythonLaunchDescriptionSource, FrontendLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.substitutions import FindPackageShare
 from launch_ros.actions import Node
@@ -89,6 +89,8 @@ def generate_launch_description():
         ]
     )
 
+    
+
     # hand_control_node = Node(
     #     package = 'hand_control_node',
     #     executable = 'hand_control_node',
@@ -103,10 +105,21 @@ def generate_launch_description():
         output = 'screen'
     )
 
+    hebi_command_position_launch = IncludeLaunchDescription(
+        FrontendLaunchDescriptionSource(
+            PathJoinSubstitution([FindPackageShare('hebi_okblab'), 'launch', 'command_position.launch.xml'])
+        ),
+        launch_arguments={
+            'name_family': 'OKBlab',
+            'name_actuator': 'jenga_table',
+        }.items(),
+    )
+
     return LaunchDescription([
         robot_moveit_servo_launch,
         # robot_driver_launch,
         delayd_node,
         # hand_control_node
-        air_gipper_node
+        air_gipper_node,
+        hebi_command_position_launch,
     ])
