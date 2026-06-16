@@ -7,6 +7,7 @@
 // #include <hand_control_interfaces/msg/move_hand.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
 #include <tf2/LinearMath/Quaternion.h>
+#include <tf2/LinearMath/Matrix3x3.h>
 
 #define al_1    0
 #define al_2    -M_PI / 2
@@ -20,7 +21,7 @@
 #define off_3    1.3849179
 #define off_4   0.0
 #define off_5   0.0
-#define off_6   0.0
+#define off_6   -M_PI / 4
 
 using namespace std::chrono_literals;
 
@@ -30,10 +31,6 @@ class JoystickCraneNode : public rclcpp::Node{
             twist_pub_ = this->create_publisher<geometry_msgs::msg::TwistStamped>(
                 "/servo_server/delta_twist_cmds", 10
             );
-
-            // joint_pub_ = this->create_publisher<control_msgs::msg::JointJog>(
-            //     "/servo_server/delta_joint_cmds", 10
-            // );
             
             // hand_pub_ = this->create_publisher<hand_control_interfaces::msg::MoveHand>(
             //     "/hand_control", 10
@@ -58,10 +55,8 @@ class JoystickCraneNode : public rclcpp::Node{
             this->declare_parameter<double>("GAIN_X", -1.0);
             this->declare_parameter<double>("GAIN_Y", -1.0);
             this->declare_parameter<double>("GAIN_Z", 1.0);
-            this->declare_parameter<double>("GAIN_X_ANGULAR", 1.0);
-            this->declare_parameter<double>("GAIN_Y_ANGULAR", 1.0);
+            this->declare_parameter<double>("GAIN_THETA_ANGULAR", 0.5);
             this->declare_parameter<double>("GAIN_Z_ANGULAR", 1.0);
-            this->declare_parameter<double>("TWIST_SL", 0.15);
             // this->declare_parameter<int>("Hand_ID", 1);
             this->declare_parameter<double>("VEL_THRESHOLD", 0.1);
             this->declare_parameter<double>("AVEL_THRESHOLD", 0.1);
@@ -69,10 +64,8 @@ class JoystickCraneNode : public rclcpp::Node{
             this->get_parameter("GAIN_X", GAIN_X);
             this->get_parameter("GAIN_Y", GAIN_Y);
             this->get_parameter("GAIN_Z", GAIN_Z);
-            this->get_parameter("GAIN_X_ANGULAR", GAIN_X_ANGULAR);
-            this->get_parameter("GAIN_Y_ANGULAR", GAIN_Y_ANGULAR);
+            this->get_parameter("GAIN_THETA_ANGULAR", GAIN_THETA_ANGULAR);
             this->get_parameter("GAIN_Z_ANGULAR", GAIN_Z_ANGULAR);
-            this->get_parameter("TWIST_SL", TWIST_SL);
             // this->get_parameter("Hand_ID", HAND_ID);
             this->get_parameter("VEL_THRESHOLD", VEL_THRESHOLD);
             this->get_parameter("AVEL_THRESHOLD", AVEL_THRESHOLD);
@@ -88,7 +81,6 @@ class JoystickCraneNode : public rclcpp::Node{
 
     private:
         rclcpp::Publisher<geometry_msgs::msg::TwistStamped>::SharedPtr twist_pub_;
-        // rclcpp::Publisher<control_msgs::msg::JointJog>::SharedPtr joint_pub_;
         
         // rclcpp::Publisher<hand_control_interfaces::msg::MoveHand>::SharedPtr hand_pub_;
         rclcpp::Client<std_srvs::srv::SetBool>::SharedPtr hand_control_client_;
@@ -104,60 +96,79 @@ class JoystickCraneNode : public rclcpp::Node{
         geometry_msgs::msg::TwistStamped twist_cmd_;
         // hand_control_interfaces::msg::MoveHand hand_cmd_;
 
-        double GAIN_X, GAIN_Y, GAIN_Z, GAIN_X_ANGULAR, GAIN_Y_ANGULAR, GAIN_Z_ANGULAR, TWIST_SL, VEL_THRESHOLD, AVEL_THRESHOLD;
+        double GAIN_X, GAIN_Y, GAIN_Z, GAIN_THETA_ANGULAR, GAIN_Z_ANGULAR, VEL_THRESHOLD, AVEL_THRESHOLD;
         // int HAND_ID;
 
         double al[6] = {al_1, al_2, al_3, al_4, al_5, al_6};
         double off[6] = {off_1, off_2, off_3, off_4, off_5, off_6};
         double joint_pos[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+
         tf2::Quaternion quaternion_ee;
-        tf2::Quaternion quaternion_ref;
-        tf2::Quaternion quaternion_delta_z;
-        tf2::Quaternion quaternion_sub;
 
         void subscribe_joy(const sensor_msgs::msg::Joy::SharedPtr msg) {
-            quaternion_ref.setW(0.0);
-            quaternion_ref.setX(-1.0);
-            quaternion_ref.setY(0.0);
-            quaternion_ref.setZ(0.0);
-
-            // quaternion_delta_z.setW(0.0);
-            // quaternion_delta_z.setX(0.0);
-            // quaternion_delta_z.setY(0.0);
-            // quaternion_delta_z.setZ((msg->axes[2] - msg->axes[5]) * GAIN_Z_ANGULAR);
-            // quaternion_ref = quaternion_delta_z * quaternion_ref * quaternion_delta_z.inverse();
-
-            // Move Twist
             twist_cmd_.header.frame_id = "link_base";
-
+            
+            // Control Twist.linear
             twist_cmd_.twist.linear.x = msg->axes[1] * GAIN_X;
             twist_cmd_.twist.linear.y = msg->axes[0] * GAIN_Y;
             twist_cmd_.twist.linear.z = msg->axes[4] * GAIN_Z;
 
-            // Control orientation
-            quaternion_sub = quaternion_ref * quaternion_ee.inverse();
-            twist_cmd_.twist.angular.x = GAIN_X_ANGULAR*( quaternion_sub.getX() );
-            twist_cmd_.twist.angular.y = GAIN_Y_ANGULAR*( quaternion_sub.getY() );
-            // twist_cmd_.twist.angular.z = GAIN_Z_ANGULAR*( quaternion_sub.getZ() );
-
-            twist_cmd_.twist.angular.z = (msg->axes[2] - msg->axes[5]) * GAIN_Z_ANGULAR;
-
-
-            // Soft limit
-            if(twist_cmd_.twist.linear.x < VEL_THRESHOLD && twist_cmd_.twist.linear.x > -VEL_THRESHOLD)
+            // Under limit
+            if (twist_cmd_.twist.linear.x < VEL_THRESHOLD && twist_cmd_.twist.linear.x > -VEL_THRESHOLD)
                 twist_cmd_.twist.linear.x = 0.0;
-            if(twist_cmd_.twist.linear.y < VEL_THRESHOLD && twist_cmd_.twist.linear.y > -VEL_THRESHOLD)
+            if (twist_cmd_.twist.linear.y < VEL_THRESHOLD && twist_cmd_.twist.linear.y > -VEL_THRESHOLD)
                 twist_cmd_.twist.linear.y = 0.0;
-            if(twist_cmd_.twist.linear.z < VEL_THRESHOLD && twist_cmd_.twist.linear.z > -VEL_THRESHOLD)
+            if (twist_cmd_.twist.linear.z < VEL_THRESHOLD && twist_cmd_.twist.linear.z > -VEL_THRESHOLD)
                 twist_cmd_.twist.linear.z = 0.0;
-            if(twist_cmd_.twist.angular.x < AVEL_THRESHOLD && twist_cmd_.twist.angular.x > -AVEL_THRESHOLD)
-                twist_cmd_.twist.angular.x = 0.0;
-            if(twist_cmd_.twist.angular.y < AVEL_THRESHOLD && twist_cmd_.twist.angular.y > -AVEL_THRESHOLD)
-                twist_cmd_.twist.angular.y = 0.0;
-            if(twist_cmd_.twist.angular.z < AVEL_THRESHOLD && twist_cmd_.twist.angular.z > -AVEL_THRESHOLD)
-                twist_cmd_.twist.angular.z = 0.0;
 
-            // Move Hand
+
+
+            // Control Twist.angular
+            tf2::Vector3 base_e;
+                base_e.setX(0.0);
+                base_e.setY(0.0);
+                base_e.setZ(1.0);
+            
+            tf2::Quaternion qhand_x;
+                qhand_x.setW(0.0);
+                qhand_x.setX(1.0);
+                qhand_x.setY(0.0);
+                qhand_x.setZ(0.0);
+            qhand_x = quaternion_ee * qhand_x * quaternion_ee.inverse();
+
+            tf2::Vector3 hand_x(qhand_x.getX(), qhand_x.getY(), qhand_x.getZ());
+            tf2::Vector3 twist_l = hand_x.cross(base_e);
+                twist_l = twist_l / twist_l.length(); // Normalize
+            double twist_theta = acos(hand_x.dot(base_e));
+
+            tf2::Quaternion quaternion_delta;
+                quaternion_delta.setW(cos(twist_theta * GAIN_THETA_ANGULAR / 2));
+                quaternion_delta.setX(twist_l.getX() * sin(twist_theta * GAIN_THETA_ANGULAR / 2));
+                quaternion_delta.setY(twist_l.getY() * sin(twist_theta * GAIN_THETA_ANGULAR / 2));
+                quaternion_delta.setZ(twist_l.getZ() * sin(twist_theta * GAIN_THETA_ANGULAR / 2));
+            
+            double twist_z = ( 1-msg->axes[2]-(1-msg->axes[5]) )* GAIN_Z_ANGULAR;
+            tf2::Quaternion quaternion_ctrl;
+                quaternion_ctrl.setW(cos(twist_z / 2));
+                quaternion_ctrl.setX(0.0);
+                quaternion_ctrl.setY(0.0);
+                quaternion_ctrl.setZ(sin(twist_z / 2));
+            
+            quaternion_delta = quaternion_delta * quaternion_ctrl;
+
+            twist_cmd_.twist.angular.x = quaternion_delta.getX();
+            twist_cmd_.twist.angular.y = quaternion_delta.getY();
+            twist_cmd_.twist.angular.z = quaternion_delta.getZ();
+
+            // // Lower limit
+            // if(twist_cmd_.twist.angular.x < AVEL_THRESHOLD && twist_cmd_.twist.angular.x > -AVEL_THRESHOLD)
+            //     twist_cmd_.twist.angular.x = 0.0;
+            // if(twist_cmd_.twist.angular.y < AVEL_THRESHOLD && twist_cmd_.twist.angular.y > -AVEL_THRESHOLD)
+            //     twist_cmd_.twist.angular.y = 0.0;
+            // if(twist_cmd_.twist.angular.z < AVEL_THRESHOLD && twist_cmd_.twist.angular.z > -AVEL_THRESHOLD)
+            //     twist_cmd_.twist.angular.z = 0.0;
+
+            // Move Open Hand
             // if(msg->buttons[0] == 1) { // Button A
             //     hand_cmd_.id = HAND_ID;
             //     hand_cmd_.state = 'C'; // Open
@@ -167,17 +178,18 @@ class JoystickCraneNode : public rclcpp::Node{
             //     hand_cmd_.state = 'O'; // Close
             // }
 
-            if(msg->buttons[0] == 1) { // Button A
+            // Move Air Gripper
+            if (msg->buttons[0] == 1) { // Button A
                 call_hand_control_service(true); // Close
             }
-            else if(msg->buttons[1] == 1) { // Button B
+            else if (msg->buttons[1] == 1) { // Button B
                 call_hand_control_service(false); // Open
             }
         }
 
         void subscribe_jointState(const sensor_msgs::msg::JointState::SharedPtr msg) {
             // Get joint positions
-            for(int i = 0; i < 6; i++) {
+            for (int i = 0; i < 6; i++) {
                 joint_pos[i] = msg->position[i];
             }
 
@@ -187,26 +199,33 @@ class JoystickCraneNode : public rclcpp::Node{
             quaternion_ee.setY(0.0);
             quaternion_ee.setZ(0.0);
 
-            for(int i = 0; i < 6; i++){
+            for (int i = 0; i < 6; i++) {
                 tf2::Quaternion qua_a, qua_o, qua_th;
 
-                qua_a.setW( cos(al[i] / 2) );
-                qua_a.setX( sin(al[i] / 2) );
-                qua_a.setY( 0.0 );
-                qua_a.setZ( 0.0 );
+                qua_a.setW(cos(al[i] / 2));
+                qua_a.setX(sin(al[i] / 2));
+                qua_a.setY(0.0);
+                qua_a.setZ(0.0);
 
-                qua_o.setW( cos(off[i] / 2) );
-                qua_o.setX( 0.0 );
-                qua_o.setY( 0.0 );
-                qua_o.setZ( sin(off[i] / 2) );
+                qua_o.setW(cos(off[i] / 2));
+                qua_o.setX(0.0);
+                qua_o.setY(0.0);
+                qua_o.setZ(sin(off[i] / 2));
 
-                qua_th.setW( cos(joint_pos[i] / 2) );
-                qua_th.setX( 0.0 );
-                qua_th.setY( 0.0 );
-                qua_th.setZ( sin(joint_pos[i] / 2) );
+                qua_th.setW(cos(joint_pos[i] / 2));
+                qua_th.setX(0.0);
+                qua_th.setY(0.0);
+                qua_th.setZ(sin(joint_pos[i] / 2));
 
-                quaternion_ee = qua_th * qua_o * qua_a * quaternion_ee;
+                quaternion_ee = quaternion_ee * qua_a * qua_o * qua_th;
             }
+
+            // tf2::Quaternion qua_6toTool;
+            //     qua_6toTool.setW(cos(M_PI / 8));
+            //     qua_6toTool.setX(0.0);
+            //     qua_6toTool.setY(0.0);
+            //     qua_6toTool.setZ(sin(M_PI / 8));
+            // quaternion_ee = qua_6toTool * quaternion_ee;
 
             // RCLCPP_INFO(this->get_logger(), "Quaternion EE: [%f, %f, %f, %f]",
             //     quaternion_ee.getX(), quaternion_ee.getY(), quaternion_ee.getZ(), quaternion_ee.getW());
@@ -221,20 +240,17 @@ class JoystickCraneNode : public rclcpp::Node{
 
         void timer_callback() {
             twist_cmd_.header.stamp = this->now();
-            
+
             twist_pub_->publish(twist_cmd_);
             // hand_pub_->publish(hand_cmd_);
-            // twist_cmd_->publish(std::move(twist_cmd_));
         }
 
         void timer_param_callback() {
             GAIN_X = this->get_parameter("GAIN_X").as_double();
             GAIN_Y = this->get_parameter("GAIN_Y").as_double();
             GAIN_Z = this->get_parameter("GAIN_Z").as_double();
-            GAIN_X_ANGULAR = this->get_parameter("GAIN_X_ANGULAR").as_double();
-            GAIN_Y_ANGULAR = this->get_parameter("GAIN_Y_ANGULAR").as_double();
+            GAIN_THETA_ANGULAR = this->get_parameter("GAIN_THETA_ANGULAR").as_double();
             GAIN_Z_ANGULAR = this->get_parameter("GAIN_Z_ANGULAR").as_double();
-            TWIST_SL = this->get_parameter("TWIST_SL").as_double();
             // HAND_ID = this->get_parameter("Hand_ID").as_int();
         }
 };
