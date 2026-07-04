@@ -62,6 +62,7 @@ class JoystickCraneNode : public rclcpp::Node{
             this->declare_parameter<double>("GAIN_Z", 1.0);
             this->declare_parameter<double>("GAIN_THETA_ANGULAR", 0.5);
             this->declare_parameter<double>("GAIN_Z_ANGULAR", 1.0);
+            this->declare_parameter<double>("L_XARM2TCP", 0.25);
             // this->declare_parameter<int>("Hand_ID", 1);
             this->declare_parameter<double>("VEL_THRESHOLD", 0.1);
             this->declare_parameter<double>("AVEL_THRESHOLD", 0.1);
@@ -71,6 +72,7 @@ class JoystickCraneNode : public rclcpp::Node{
             this->get_parameter("GAIN_Z", GAIN_Z);
             this->get_parameter("GAIN_THETA_ANGULAR", GAIN_THETA_ANGULAR);
             this->get_parameter("GAIN_Z_ANGULAR", GAIN_Z_ANGULAR);
+            this->get_parameter("L_XARM2TCP", L_XARM2TCP);
             // this->get_parameter("Hand_ID", HAND_ID);
             this->get_parameter("VEL_THRESHOLD", VEL_THRESHOLD);
             this->get_parameter("AVEL_THRESHOLD", AVEL_THRESHOLD);
@@ -103,7 +105,7 @@ class JoystickCraneNode : public rclcpp::Node{
         // hand_control_interfaces::msg::MoveHand hand_cmd_;
         std_msgs::msg::Float64 table_cmd_;
 
-        double GAIN_X, GAIN_Y, GAIN_Z, GAIN_THETA_ANGULAR, GAIN_Z_ANGULAR, VEL_THRESHOLD, AVEL_THRESHOLD;
+        double GAIN_X, GAIN_Y, GAIN_Z, GAIN_THETA_ANGULAR, GAIN_Z_ANGULAR, VEL_THRESHOLD, AVEL_THRESHOLD, L_XARM2TCP;
 
         // int HAND_ID;
 
@@ -119,19 +121,13 @@ class JoystickCraneNode : public rclcpp::Node{
             twist_cmd_.header.frame_id = "link_base";
             
             // Control Twist.linear
-            twist_cmd_.twist.linear.x = msg->axes[1] * GAIN_X;
-            twist_cmd_.twist.linear.y = msg->axes[0] * GAIN_Y;
-            twist_cmd_.twist.linear.z = msg->axes[4] * GAIN_Z;
-
-            // Under limit
-            if (twist_cmd_.twist.linear.x < VEL_THRESHOLD && twist_cmd_.twist.linear.x > -VEL_THRESHOLD)
-                twist_cmd_.twist.linear.x = 0.0;
-            if (twist_cmd_.twist.linear.y < VEL_THRESHOLD && twist_cmd_.twist.linear.y > -VEL_THRESHOLD)
-                twist_cmd_.twist.linear.y = 0.0;
-            if (twist_cmd_.twist.linear.z < VEL_THRESHOLD && twist_cmd_.twist.linear.z > -VEL_THRESHOLD)
-                twist_cmd_.twist.linear.z = 0.0;
-
-
+            tf2::Vector3 twist_vel;
+                twist_vel.setX(msg->axes[1] * GAIN_X);
+                twist_vel.setY(msg->axes[0] * GAIN_Y);
+                twist_vel.setZ(msg->axes[4] * GAIN_Z);
+            // twist_cmd_.twist.linear.x = msg->axes[1] * GAIN_X;
+            // twist_cmd_.twist.linear.y = msg->axes[0] * GAIN_Y;
+            // twist_cmd_.twist.linear.z = msg->axes[4] * GAIN_Z;
 
             // Control Twist.angular
             tf2::Vector3 base_e;
@@ -164,19 +160,42 @@ class JoystickCraneNode : public rclcpp::Node{
                 quaternion_ctrl.setY(0.0);
                 quaternion_ctrl.setZ(sin(twist_z / 2));
             
-            quaternion_delta = quaternion_delta * quaternion_ctrl;
+            quaternion_delta = quaternion_delta + quaternion_ctrl;
 
+            tf2::Quaternion quaternion_twist_vel;
+                quaternion_twist_vel.setW(0.0);
+                quaternion_twist_vel.setX(0.0);
+                quaternion_twist_vel.setY(L_XARM2TCP * twist_z/2); // /2不明
+                quaternion_twist_vel.setZ(0.0);
+
+            quaternion_twist_vel = quaternion_ee * quaternion_twist_vel * quaternion_ee.inverse();
+
+            twist_vel.setX( twist_vel.getX() + quaternion_twist_vel.getX() );
+            twist_vel.setY( twist_vel.getY() + quaternion_twist_vel.getY() );
+            twist_vel.setZ( twist_vel.getZ() + quaternion_twist_vel.getZ() );
+
+            // Assign to twist_cmd
+            twist_cmd_.twist.linear.x = twist_vel.getX();
+            twist_cmd_.twist.linear.y = twist_vel.getY();
+            twist_cmd_.twist.linear.z = twist_vel.getZ();
             twist_cmd_.twist.angular.x = quaternion_delta.getX();
             twist_cmd_.twist.angular.y = quaternion_delta.getY();
             twist_cmd_.twist.angular.z = quaternion_delta.getZ();
 
-            // // Lower limit
-            // if(twist_cmd_.twist.angular.x < AVEL_THRESHOLD && twist_cmd_.twist.angular.x > -AVEL_THRESHOLD)
-            //     twist_cmd_.twist.angular.x = 0.0;
-            // if(twist_cmd_.twist.angular.y < AVEL_THRESHOLD && twist_cmd_.twist.angular.y > -AVEL_THRESHOLD)
-            //     twist_cmd_.twist.angular.y = 0.0;
-            // if(twist_cmd_.twist.angular.z < AVEL_THRESHOLD && twist_cmd_.twist.angular.z > -AVEL_THRESHOLD)
-            //     twist_cmd_.twist.angular.z = 0.0;
+            // Lower limit
+            if (twist_cmd_.twist.linear.x < VEL_THRESHOLD && twist_cmd_.twist.linear.x > -VEL_THRESHOLD)
+                twist_cmd_.twist.linear.x = 0.0;
+            if (twist_cmd_.twist.linear.y < VEL_THRESHOLD && twist_cmd_.twist.linear.y > -VEL_THRESHOLD)
+                twist_cmd_.twist.linear.y = 0.0;
+            if (twist_cmd_.twist.linear.z < VEL_THRESHOLD && twist_cmd_.twist.linear.z > -VEL_THRESHOLD)
+                twist_cmd_.twist.linear.z = 0.0;
+
+            if(twist_cmd_.twist.angular.x < AVEL_THRESHOLD && twist_cmd_.twist.angular.x > -AVEL_THRESHOLD)
+                twist_cmd_.twist.angular.x = 0.0;
+            if(twist_cmd_.twist.angular.y < AVEL_THRESHOLD && twist_cmd_.twist.angular.y > -AVEL_THRESHOLD)
+                twist_cmd_.twist.angular.y = 0.0;
+            if(twist_cmd_.twist.angular.z < AVEL_THRESHOLD && twist_cmd_.twist.angular.z > -AVEL_THRESHOLD)
+                twist_cmd_.twist.angular.z = 0.0;
 
             // Move Open Hand
             // if(msg->buttons[0] == 1) { // Button A
@@ -244,13 +263,6 @@ class JoystickCraneNode : public rclcpp::Node{
                 quaternion_ee = quaternion_ee * qua_a * qua_o * qua_th;
             }
 
-            // tf2::Quaternion qua_6toTool;
-            //     qua_6toTool.setW(cos(M_PI / 8));
-            //     qua_6toTool.setX(0.0);
-            //     qua_6toTool.setY(0.0);
-            //     qua_6toTool.setZ(sin(M_PI / 8));
-            // quaternion_ee = qua_6toTool * quaternion_ee;
-
             // RCLCPP_INFO(this->get_logger(), "Quaternion EE: [%f, %f, %f, %f]",
             //     quaternion_ee.getX(), quaternion_ee.getY(), quaternion_ee.getZ(), quaternion_ee.getW());
         }
@@ -276,6 +288,7 @@ class JoystickCraneNode : public rclcpp::Node{
             GAIN_Z = this->get_parameter("GAIN_Z").as_double();
             GAIN_THETA_ANGULAR = this->get_parameter("GAIN_THETA_ANGULAR").as_double();
             GAIN_Z_ANGULAR = this->get_parameter("GAIN_Z_ANGULAR").as_double();
+            L_XARM2TCP = this->get_parameter("L_XARM2TCP").as_double();
             // HAND_ID = this->get_parameter("Hand_ID").as_int();
         }
 };

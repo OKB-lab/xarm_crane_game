@@ -8,3 +8,4 @@ joy_to_servo_node:
     AVEL_THRESHOLD: 0.02
     GAIN_Z_ANGULAR: 0.5
     HAND_ID: 1
+    L_XARM2TCP: 0.25
