@@ -1,11 +1,12 @@
 joy_to_servo_node:
   ros__parameters:
-    GAIN_X: -0.2
-    GAIN_Y: -0.2
-    GAIN_Z: 0.2
+    GAIN_X: -0.08
+    GAIN_Y: -0.08
+    GAIN_Z: 0.08
+    GAIN_Z_ANGULAR: 0.08
+    F_mode: 3.0
     VEL_THRESHOLD: 0.05
     GAIN_THETA_ANGULAR: 1.0
     AVEL_THRESHOLD: 0.02
-    GAIN_Z_ANGULAR: 0.5
     HAND_ID: 1
     L_XARM2TCP: 0.25

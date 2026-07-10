@@ -62,6 +62,7 @@ class JoystickCraneNode : public rclcpp::Node{
             this->declare_parameter<double>("GAIN_Z", 1.0);
             this->declare_parameter<double>("GAIN_THETA_ANGULAR", 0.5);
             this->declare_parameter<double>("GAIN_Z_ANGULAR", 1.0);
+            this->declare_parameter<double>("F_mode", 3.0);
             this->declare_parameter<double>("L_XARM2TCP", 0.25);
             // this->declare_parameter<int>("Hand_ID", 1);
             this->declare_parameter<double>("VEL_THRESHOLD", 0.1);
@@ -72,6 +73,7 @@ class JoystickCraneNode : public rclcpp::Node{
             this->get_parameter("GAIN_Z", GAIN_Z);
             this->get_parameter("GAIN_THETA_ANGULAR", GAIN_THETA_ANGULAR);
             this->get_parameter("GAIN_Z_ANGULAR", GAIN_Z_ANGULAR);
+            this->get_parameter("F_mode", F_mode);
             this->get_parameter("L_XARM2TCP", L_XARM2TCP);
             // this->get_parameter("Hand_ID", HAND_ID);
             this->get_parameter("VEL_THRESHOLD", VEL_THRESHOLD);
@@ -105,7 +107,7 @@ class JoystickCraneNode : public rclcpp::Node{
         // hand_control_interfaces::msg::MoveHand hand_cmd_;
         std_msgs::msg::Float64 table_cmd_;
 
-        double GAIN_X, GAIN_Y, GAIN_Z, GAIN_THETA_ANGULAR, GAIN_Z_ANGULAR, VEL_THRESHOLD, AVEL_THRESHOLD, L_XARM2TCP;
+        double GAIN_X, GAIN_Y, GAIN_Z, GAIN_THETA_ANGULAR, GAIN_Z_ANGULAR, F_mode, VEL_THRESHOLD, AVEL_THRESHOLD, L_XARM2TCP;
 
         // int HAND_ID;
 
@@ -114,17 +116,26 @@ class JoystickCraneNode : public rclcpp::Node{
         double joint_pos[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
         bool prev_x_button_pressed_ = false;
         bool prev_y_button_pressed_ = false;
+        double modeGain = 1.0;
 
         tf2::Quaternion quaternion_ee;
 
         void subscribe_joy(const sensor_msgs::msg::Joy::SharedPtr msg) {
             twist_cmd_.header.frame_id = "link_base";
             
+            // Fast mode
+            if(msg->buttons[5] == 1 || msg->buttons[4] == 1) { // Right Bumper or Left Bumper
+                modeGain = F_mode;
+            }
+            else {
+                modeGain = 1.0;
+            }
+
             // Control Twist.linear
             tf2::Vector3 twist_vel;
-                twist_vel.setX(msg->axes[1] * GAIN_X);
-                twist_vel.setY(msg->axes[0] * GAIN_Y);
-                twist_vel.setZ(msg->axes[4] * GAIN_Z);
+                twist_vel.setX(msg->axes[1] * GAIN_X * modeGain);
+                twist_vel.setY(msg->axes[0] * GAIN_Y * modeGain);
+                twist_vel.setZ(msg->axes[4] * GAIN_Z * modeGain);
             // twist_cmd_.twist.linear.x = msg->axes[1] * GAIN_X;
             // twist_cmd_.twist.linear.y = msg->axes[0] * GAIN_Y;
             // twist_cmd_.twist.linear.z = msg->axes[4] * GAIN_Z;
@@ -153,7 +164,7 @@ class JoystickCraneNode : public rclcpp::Node{
                 quaternion_delta.setY(twist_l.getY() * sin(twist_theta * GAIN_THETA_ANGULAR / 2));
                 quaternion_delta.setZ(twist_l.getZ() * sin(twist_theta * GAIN_THETA_ANGULAR / 2));
             
-            double twist_z = ( 1-msg->axes[2]-(1-msg->axes[5]) )* GAIN_Z_ANGULAR;
+            double twist_z = ( 1-msg->axes[2]-(1-msg->axes[5]) )* GAIN_Z_ANGULAR * modeGain;
             tf2::Quaternion quaternion_ctrl;
                 quaternion_ctrl.setW(cos(twist_z / 2));
                 quaternion_ctrl.setX(0.0);
