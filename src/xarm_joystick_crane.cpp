@@ -122,6 +122,18 @@ class JoystickCraneNode : public rclcpp::Node{
 
         void subscribe_joy(const sensor_msgs::msg::Joy::SharedPtr msg) {
             twist_cmd_.header.frame_id = "link_base";
+            double limited_msg[6] = {msg->axes[0], msg->axes[1], msg->axes[2], msg->axes[3], msg->axes[4], msg->axes[5]};
+            
+            // soft limit
+            for( int i = 0; i < 4; i++ ){
+                if (limited_msg[i] < VEL_THRESHOLD && limited_msg[i] > -VEL_THRESHOLD)
+                    limited_msg[i] = 0.0;
+            }
+
+            for( int i = 4; i < 6; i++ ){
+                if (limited_msg[i] < AVEL_THRESHOLD && limited_msg[i] > -AVEL_THRESHOLD)
+                    limited_msg[i] = 0.0;
+            }
             
             // Fast mode
             if(msg->buttons[5] == 1 || msg->buttons[4] == 1) { // Right Bumper or Left Bumper
@@ -133,12 +145,9 @@ class JoystickCraneNode : public rclcpp::Node{
 
             // Control Twist.linear
             tf2::Vector3 twist_vel;
-                twist_vel.setX(msg->axes[1] * GAIN_X * modeGain);
-                twist_vel.setY(msg->axes[0] * GAIN_Y * modeGain);
-                twist_vel.setZ(msg->axes[4] * GAIN_Z * modeGain);
-            // twist_cmd_.twist.linear.x = msg->axes[1] * GAIN_X;
-            // twist_cmd_.twist.linear.y = msg->axes[0] * GAIN_Y;
-            // twist_cmd_.twist.linear.z = msg->axes[4] * GAIN_Z;
+                twist_vel.setX(limited_msg[1] * GAIN_X * modeGain);
+                twist_vel.setY(limited_msg[0] * GAIN_Y * modeGain);
+                twist_vel.setZ(limited_msg[4] * GAIN_Z * modeGain);
 
             // Control Twist.angular
             tf2::Vector3 base_e;
@@ -164,19 +173,34 @@ class JoystickCraneNode : public rclcpp::Node{
                 quaternion_delta.setY(twist_l.getY() * sin(twist_theta * GAIN_THETA_ANGULAR / 2));
                 quaternion_delta.setZ(twist_l.getZ() * sin(twist_theta * GAIN_THETA_ANGULAR / 2));
             
-            double twist_z = ( 1-msg->axes[2]-(1-msg->axes[5]) )* GAIN_Z_ANGULAR * modeGain;
+            double delta_avelocity_ = 2.0 * acos(quaternion_delta.getW());
+            if(delta_avelocity_ > 1e-6){
+                twist_cmd_.twist.angular.x = quaternion_delta.getX() / sin(delta_avelocity_ / 2) * delta_avelocity_;
+                twist_cmd_.twist.angular.y = quaternion_delta.getY() / sin(delta_avelocity_ / 2) * delta_avelocity_;
+                twist_cmd_.twist.angular.z = quaternion_delta.getZ() / sin(delta_avelocity_ / 2) * delta_avelocity_;
+            }
+
+            // Motion Z-axis angular velocity
+            double twist_z = ( 1-limited_msg[2]-(1-limited_msg[5]) )* GAIN_Z_ANGULAR * modeGain;
             tf2::Quaternion quaternion_ctrl;
                 quaternion_ctrl.setW(cos(twist_z / 2));
                 quaternion_ctrl.setX(0.0);
                 quaternion_ctrl.setY(0.0);
                 quaternion_ctrl.setZ(sin(twist_z / 2));
             
-            quaternion_delta = quaternion_delta + quaternion_ctrl;
+            double ctrl_avelocity_ = 2.0 * acos(quaternion_ctrl.getW());
+            double ctrl_angular_velocity_z = 0.0;
+            if(ctrl_avelocity_ > 1e-6){
+                twist_cmd_.twist.angular.x += quaternion_ctrl.getX() / sin(ctrl_avelocity_ / 2) * ctrl_avelocity_;
+                twist_cmd_.twist.angular.y += quaternion_ctrl.getY() / sin(ctrl_avelocity_ / 2) * ctrl_avelocity_;
+                ctrl_angular_velocity_z = quaternion_ctrl.getZ() / sin(ctrl_avelocity_ / 2) * ctrl_avelocity_;
+                twist_cmd_.twist.angular.z += ctrl_angular_velocity_z;
+            }
 
             tf2::Quaternion quaternion_twist_vel;
                 quaternion_twist_vel.setW(0.0);
                 quaternion_twist_vel.setX(0.0);
-                quaternion_twist_vel.setY(L_XARM2TCP * twist_z/2); // /2不明
+                quaternion_twist_vel.setY(L_XARM2TCP * ctrl_angular_velocity_z);
                 quaternion_twist_vel.setZ(0.0);
 
             quaternion_twist_vel = quaternion_ee * quaternion_twist_vel * quaternion_ee.inverse();
@@ -189,24 +213,21 @@ class JoystickCraneNode : public rclcpp::Node{
             twist_cmd_.twist.linear.x = twist_vel.getX();
             twist_cmd_.twist.linear.y = twist_vel.getY();
             twist_cmd_.twist.linear.z = twist_vel.getZ();
-            twist_cmd_.twist.angular.x = quaternion_delta.getX();
-            twist_cmd_.twist.angular.y = quaternion_delta.getY();
-            twist_cmd_.twist.angular.z = quaternion_delta.getZ();
 
-            // Lower limit
-            if (twist_cmd_.twist.linear.x < VEL_THRESHOLD && twist_cmd_.twist.linear.x > -VEL_THRESHOLD)
-                twist_cmd_.twist.linear.x = 0.0;
-            if (twist_cmd_.twist.linear.y < VEL_THRESHOLD && twist_cmd_.twist.linear.y > -VEL_THRESHOLD)
-                twist_cmd_.twist.linear.y = 0.0;
-            if (twist_cmd_.twist.linear.z < VEL_THRESHOLD && twist_cmd_.twist.linear.z > -VEL_THRESHOLD)
-                twist_cmd_.twist.linear.z = 0.0;
+            // // Lower limit
+            // if (twist_cmd_.twist.linear.x < VEL_THRESHOLD && twist_cmd_.twist.linear.x > -VEL_THRESHOLD)
+            //     twist_cmd_.twist.linear.x = 0.0;
+            // if (twist_cmd_.twist.linear.y < VEL_THRESHOLD && twist_cmd_.twist.linear.y > -VEL_THRESHOLD)
+            //     twist_cmd_.twist.linear.y = 0.0;
+            // if (twist_cmd_.twist.linear.z < VEL_THRESHOLD && twist_cmd_.twist.linear.z > -VEL_THRESHOLD)
+            //     twist_cmd_.twist.linear.z = 0.0;
 
-            if(twist_cmd_.twist.angular.x < AVEL_THRESHOLD && twist_cmd_.twist.angular.x > -AVEL_THRESHOLD)
-                twist_cmd_.twist.angular.x = 0.0;
-            if(twist_cmd_.twist.angular.y < AVEL_THRESHOLD && twist_cmd_.twist.angular.y > -AVEL_THRESHOLD)
-                twist_cmd_.twist.angular.y = 0.0;
-            if(twist_cmd_.twist.angular.z < AVEL_THRESHOLD && twist_cmd_.twist.angular.z > -AVEL_THRESHOLD)
-                twist_cmd_.twist.angular.z = 0.0;
+            // if(twist_cmd_.twist.angular.x < AVEL_THRESHOLD && twist_cmd_.twist.angular.x > -AVEL_THRESHOLD)
+            //     twist_cmd_.twist.angular.x = 0.0;
+            // if(twist_cmd_.twist.angular.y < AVEL_THRESHOLD && twist_cmd_.twist.angular.y > -AVEL_THRESHOLD)
+            //     twist_cmd_.twist.angular.y = 0.0;
+            // if(twist_cmd_.twist.angular.z < AVEL_THRESHOLD && twist_cmd_.twist.angular.z > -AVEL_THRESHOLD)
+            //     twist_cmd_.twist.angular.z = 0.0;
 
             // Move Open Hand
             // if(msg->buttons[0] == 1) { // Button A
